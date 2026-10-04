@@ -27,6 +27,7 @@ from sklearn.model_selection import GroupShuffleSplit
 FPS = 25            # frames per second of the original videos
 WINDOW = 100        # frames per sample (4 seconds of walking)
 MAX_MISSING = 0.30  # drop a video if more than 30% of its keypoint values are missing
+MAX_WINDOW_MISSING = 0.25  # drop a 100-frame window if more than 25% of its values are missing
 SEED = 42
 
 # OpenPose BODY_25 joint numbers
@@ -95,6 +96,22 @@ def make_windows(seq, window=WINDOW):
     return [seq[i * window:(i + 1) * window] for i in range(n)]
 
 
+def good_windows(raw_seq, clean_seq, window=WINDOW, max_missing=MAX_WINDOW_MISSING):
+    """
+    Keep only windows where the patient was actually visible.
+    raw_seq is before filling (to measure missing values), clean_seq is after filling + normalising.
+    A window with more than `max_missing` missing values is mostly guessed, so it is dropped
+    (e.g. before the patient walks into the frame). Same rule as the original research code.
+    """
+    missing = np.isnan(raw_seq) | (raw_seq == 0)
+    keep = []
+    for i in range(len(clean_seq) // window):
+        part = slice(i * window, (i + 1) * window)
+        if missing[part].mean() <= max_missing:
+            keep.append(clean_seq[part])
+    return keep
+
+
 def load_labels(path):
     """One row per video: videoid, patient_id, GDI (average of left and right side)."""
     df = pd.read_csv(path)
@@ -106,12 +123,12 @@ def load_labels(path):
 
 
 def process_video(path):
-    """Load one video CSV and return a clean, normalised (frames, 12) array, or None if unusable."""
+    """Load one video CSV and return its list of clean, normalised windows (empty if unusable)."""
     raw = np.loadtxt(path, delimiter=",", ndmin=2)
     seq = trim_empty_frames(select_joints(raw))
     if len(seq) < WINDOW or missing_fraction(seq) > MAX_MISSING:
-        return None
-    return normalise(fill_missing(seq))
+        return []
+    return good_windows(seq, normalise(fill_missing(seq)))
 
 
 def patient_split(patient_ids, seed=SEED):
@@ -142,11 +159,11 @@ def main():
         if not os.path.exists(path):
             skipped["no_file"] += 1
             continue
-        seq = process_video(path)
-        if seq is None:
+        windows = process_video(path)
+        if not windows:
             skipped["too_short_or_missing"] += 1
             continue
-        for w in make_windows(seq):
+        for w in windows:
             X.append(w)
             y.append(row.GDI)
             meta.append((row.videoid, row.patient_id))

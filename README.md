@@ -10,16 +10,19 @@ Based on: [Automated Identification of Gait Abnormalities (Stanford CS229, 2018)
 
 ## Dataset
 
-1. Go to the dataset page: https://simtk.org/frs/?group_id=1918 (linked from the mobile-gaitlab README; you may need a free SimTK account).
-2. Download the processed keypoint files.
-3. Put them here:
+1. Download **video-gait-v1.zip** (3.1 GB) from https://simtk.org/frs/?group_id=1918 (doi:10.18735/j0rz-0k12; data under CC BY-NC 2.0).
+2. **Do not unzip it.** It holds about 3.7 million small OpenPose JSON files (one per video frame) plus label tables in `annotations/`. Convert it straight from the zip:
+   ```bash
+   python src/convert_dataset.py --zip "path/to/video-gait-v1.zip"
    ```
-   data/raw/video_csvs/<videoid>.csv     # one file per video
-   data/raw/alldata_processed.csv        # labels: videoid, Patient_ID, side, GDI
+   This creates:
    ```
-   Each video CSV has one row per frame (25 fps) and 75 columns: 25 OpenPose BODY_25 keypoints × (x, y, confidence).
+   data/raw/video_csvs/<videoid>.csv     # one file per video: frames x 75 (25 OpenPose joints x (x, y, confidence)), 25 fps
+   data/raw/alldata_processed.csv        # labels: videoid, Patient_ID, examid, side, GDI
+   ```
+   Following the original research code, GDI comes from `annotations/gdi.csv` (linked to videos via `annotations/video_list.csv`), only videos with a GDI for both legs are kept, and the patient is the person in the left half of the frame.
 
-The data is **not** stored in this repo (see `.gitignore`). Processed `.npy` files are shared via Google Drive: _<link>_.
+The data is **not** stored in this repo (see `.gitignore`).
 
 ## Setup
 
@@ -31,6 +34,7 @@ Tested with Python 3.10+. Runs on a normal laptop or Google Colab (no GPU needed
 ## How to run (in order)
 
 ```bash
+python src/convert_dataset.py --zip <path to video-gait-v1.zip>   # once: zip -> per-video CSVs
 python src/explore.py          # data facts + exploration plots       -> results/
 python src/preprocess.py       # clean, normalise, window, split      -> data/processed/
 python src/train_baselines.py  # features + baseline models           -> results/baselines.csv
@@ -93,6 +97,7 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 ├── data/            # not in git: raw/ and processed/
 ├── notebooks/       # exploration notebooks
 ├── src/
+│   ├── convert_dataset.py
 │   ├── explore.py
 │   ├── preprocess.py
 │   ├── features.py

@@ -25,7 +25,8 @@ import numpy as np
 import pandas as pd
 
 from models import load_model, predict
-from preprocess import FPS, JOINT_ORDER, WINDOW, fill_missing, make_windows, normalise, trim_empty_frames
+from preprocess import (FPS, JOINT_ORDER, WINDOW, fill_missing, good_windows, make_windows,
+                        normalise, trim_empty_frames)
 
 # MediaPipe Pose landmark numbers for our 6 joints (same order as JOINT_ORDER)
 MEDIAPIPE_IDS = {"LHIP": 23, "LKNE": 25, "LANK": 27, "RHIP": 24, "RKNE": 26, "RANK": 28}
@@ -95,7 +96,12 @@ def keypoints_to_windows(seq):
     if len(seq) < WINDOW:
         raise SystemExit(f"Need at least {WINDOW} usable frames ({WINDOW / FPS:.0f} s of walking), "
                          f"got {len(seq)}. Record a longer video with the whole body visible.")
-    return np.stack(make_windows(normalise(fill_missing(seq))))
+    clean = normalise(fill_missing(seq))
+    windows = good_windows(seq, clean)
+    if not windows:
+        print("Warning: the legs were hidden in many frames; using all windows anyway.")
+        windows = make_windows(clean)
+    return np.stack(windows)
 
 
 def describe(gdi):

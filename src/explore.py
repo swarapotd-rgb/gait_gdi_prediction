@@ -13,7 +13,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from preprocess import FPS, load_labels, missing_fraction, select_joints, trim_empty_frames, OPENPOSE_IDS
+from features import knee_angle
+from preprocess import COL, FPS, fill_missing, load_labels, missing_fraction, select_joints, trim_empty_frames
 
 
 def main():
@@ -65,15 +66,24 @@ def main():
     available = labels[labels.videoid.apply(lambda v: os.path.exists(os.path.join(args.video_dir, f"{v}.csv")))]
     picks = [("Near-normal", available.loc[available.GDI.idxmax()]),
              ("Abnormal", available.loc[available.GDI.idxmin()])]
-    k = OPENPOSE_IDS["LKNE"]
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.5), sharey=False)
+    # Knee angle over time: does not depend on body size or distance from the camera
+    span = 8 * FPS   # show 8 seconds
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.5), sharey=True)
     for ax, (title, row) in zip(axes, picks):
         raw = np.loadtxt(os.path.join(args.video_dir, f"{row.videoid}.csv"), delimiter=",", ndmin=2)
-        knee_y = pd.Series(raw[:, 3 * k + 1]).replace(0, np.nan).interpolate(limit_direction="both")[:200]
-        ax.plot(np.arange(len(knee_y)) / FPS, knee_y)
-        ax.invert_yaxis()   # image y grows downwards
+        seq = trim_empty_frames(select_joints(raw))
+        visible = pd.Series((~(np.isnan(seq) | (seq == 0))).all(axis=1).astype(float))
+        # pick the 8-second stretch where the leg was visible in the most frames
+        best = visible.rolling(span).sum().shift(-(span - 1))
+        start = int(best.idxmax()) if best.notna().any() else 0
+        part = fill_missing(seq)[start:start + span]
+        angle = knee_angle(part[:, COL["LHIP"][0]:COL["LHIP"][1] + 1],
+                           part[:, COL["LKNE"][0]:COL["LKNE"][1] + 1],
+                           part[:, COL["LANK"][0]:COL["LANK"][1] + 1])
+        ax.plot(np.arange(len(angle)) / FPS, angle)
         ax.set_title(f"{title} walker (GDI {row.GDI:.0f})")
-        ax.set_xlabel("Time (s)"); ax.set_ylabel("Left knee height (pixels)")
+        ax.set_xlabel("Time (s)")
+    axes[0].set_ylabel("Left knee angle (degrees, 180 = straight)")
     plt.tight_layout()
     plt.savefig(os.path.join(args.results_dir, "knee_normal_vs_abnormal.png"), dpi=150)
     plt.close()
