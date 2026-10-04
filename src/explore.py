@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 
 from features import knee_angle
-from preprocess import COL, FPS, fill_missing, load_labels, missing_fraction, select_joints, trim_empty_frames
+from preprocess import (COL, FPS, MAX_MISSING, WINDOW, fill_missing, load_labels, load_video,
+                        missing_fraction, select_joints, trim_empty_frames)
 
 
 def main():
@@ -26,25 +27,33 @@ def main():
     os.makedirs(args.results_dir, exist_ok=True)
 
     labels = load_labels(args.labels)
-    lengths, missing = [], []
+    lengths, missing, usable, found, empty = [], [], [], 0, 0
     for vid in labels.videoid:
         path = os.path.join(args.video_dir, f"{vid}.csv")
-        if os.path.exists(path):
-            seq = trim_empty_frames(select_joints(np.loadtxt(path, delimiter=",", ndmin=2)))
-            lengths.append(len(seq))
-            missing.append(missing_fraction(seq))
+        if not os.path.exists(path):
+            continue
+        found += 1
+        seq = trim_empty_frames(select_joints(load_video(path)))
+        if len(seq) == 0:           # OpenPose never found the patient in this video
+            empty += 1
+            continue
+        lengths.append(len(seq))
+        missing.append(missing_fraction(seq))
+        if len(seq) >= WINDOW and missing[-1] <= MAX_MISSING:
+            usable.append(vid)
     lengths, missing = np.array(lengths), np.array(missing)
 
     summary = [
         f"Videos with a GDI label: {len(labels)}",
-        f"Video files found: {len(lengths)}",
+        f"Video files found: {found}  (empty - patient never detected: {empty})",
         f"Different patients: {labels.patient_id.nunique()}",
         f"Frames per video: min {lengths.min()}, max {lengths.max()}, mean {lengths.mean():.0f} "
         f"(= {lengths.mean() / FPS:.1f} s at {FPS} fps)",
         f"GDI: min {labels.GDI.min():.1f}, max {labels.GDI.max():.1f}, "
         f"mean {labels.GDI.mean():.1f}, std {labels.GDI.std():.1f}",
         f"Missing leg-joint values per video: mean {missing.mean() * 100:.1f}%, "
-        f"videos over 30% missing: {(missing > 0.30).sum()}",
+        f"videos over 30% missing: {(missing > MAX_MISSING).sum()}",
+        f"Usable videos (at least {WINDOW} frames, at most {MAX_MISSING:.0%} missing): {len(usable)}",
     ]
     text = "\n".join(summary)
     print(text)
@@ -62,16 +71,15 @@ def main():
     plt.savefig(os.path.join(args.results_dir, "gdi_histogram.png"), dpi=150)
     plt.close()
 
-    # Knee height over time: highest-GDI vs lowest-GDI video
-    available = labels[labels.videoid.apply(lambda v: os.path.exists(os.path.join(args.video_dir, f"{v}.csv")))]
+    # Highest-GDI vs lowest-GDI usable video
+    available = labels[labels.videoid.isin(usable)]
     picks = [("Near-normal", available.loc[available.GDI.idxmax()]),
              ("Abnormal", available.loc[available.GDI.idxmin()])]
     # Knee angle over time: does not depend on body size or distance from the camera
     span = 8 * FPS   # show 8 seconds
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.5), sharey=True)
     for ax, (title, row) in zip(axes, picks):
-        raw = np.loadtxt(os.path.join(args.video_dir, f"{row.videoid}.csv"), delimiter=",", ndmin=2)
-        seq = trim_empty_frames(select_joints(raw))
+        seq = trim_empty_frames(select_joints(load_video(os.path.join(args.video_dir, f"{row.videoid}.csv"))))
         visible = pd.Series((~(np.isnan(seq) | (seq == 0))).all(axis=1).astype(float))
         # pick the 8-second stretch where the leg was visible in the most frames
         best = visible.rolling(span).sum().shift(-(span - 1))

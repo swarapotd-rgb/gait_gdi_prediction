@@ -1,6 +1,7 @@
-Videos with a GDI label: 20
-Video files found: 20
-Different patients: 19
-Frames per video: min 499, max 599, mean 581 (= 23.2 s at 25 fps)
-GDI: min 45.6, max 93.6, mean 69.8, std 13.5
-Missing leg-joint values per video: mean 6.6%, videos over 30% missing: 0
+Videos with a GDI label: 4115
+Video files found: 4115  (empty - patient never detected: 1)
+Different patients: 2021
+Frames per video: min 275, max 651, mean 579 (= 23.2 s at 25 fps)
+GDI: min 34.5, max 116.2, mean 74.7, std 12.2
+Missing leg-joint values per video: mean 8.9%, videos over 30% missing: 236
+Usable videos (at least 100 frames, at most 30% missing): 3878

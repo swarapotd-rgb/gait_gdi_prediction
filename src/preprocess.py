@@ -39,6 +39,14 @@ FEATURE_NAMES = [f"{j}_{c}" for j in JOINT_ORDER for c in ("x", "y")]
 COL = {j: (2 * i, 2 * i + 1) for i, j in enumerate(JOINT_ORDER)}
 
 
+def load_video(path):
+    """Read one video CSV as a (frames, 75) array. Empty files (no person ever found) give 0 rows."""
+    if os.path.getsize(path) == 0:
+        return np.empty((0, 75))
+    raw = np.loadtxt(path, delimiter=",", ndmin=2)
+    return raw if raw.shape[1] == 75 else np.empty((0, 75))
+
+
 def select_joints(raw):
     """Keep only x, y of the 6 leg joints from a (frames, 75) OpenPose array."""
     cols = []
@@ -124,8 +132,7 @@ def load_labels(path):
 
 def process_video(path):
     """Load one video CSV and return its list of clean, normalised windows (empty if unusable)."""
-    raw = np.loadtxt(path, delimiter=",", ndmin=2)
-    seq = trim_empty_frames(select_joints(raw))
+    seq = trim_empty_frames(select_joints(load_video(path)))
     if len(seq) < WINDOW or missing_fraction(seq) > MAX_MISSING:
         return []
     return good_windows(seq, normalise(fill_missing(seq)))

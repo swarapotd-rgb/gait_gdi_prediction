@@ -1,0 +1,5 @@
+Model,Settings,Val RMSE,Test RMSE (window),Test R2 (window),Test RMSE (video),Test R2 (video)
+Mean guess,-,11.6,12.06,-0.011,12.04,-0.014
+Linear Regression,{'alpha': 10.0},9.57,9.97,0.31,9.4,0.383
+Random Forest,{'max_depth': None},8.62,9.18,0.415,8.59,0.484
+XGBoost,"{'max_depth': 5, 'lr': 0.05}",8.36,9.08,0.427,8.32,0.516
