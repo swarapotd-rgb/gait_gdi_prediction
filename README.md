@@ -1,0 +1,106 @@
+# Predicting Gait Deviation Index (GDI) from Walking Keypoints
+
+UE24CS352A Machine Learning — Mini-Project
+
+**Team:** Swara Ashish Potdar (PES1UG24CS487), _<teammate name and SRN>_
+
+We predict a patient's **Gait Deviation Index (GDI)** — a clinical score of how abnormal someone's walking is (about 100 = typical walking, lower = more abnormal) — from 2D body keypoints extracted from ordinary walking videos. This is a **regression** problem.
+
+Based on: [Automated Identification of Gait Abnormalities (Stanford CS229, 2018)](https://cs229.stanford.edu/proj2018/report/31.pdf). That paper's DensePose video data is private, so we use the public OpenPose keypoint dataset released by the same research group ([mobile-gaitlab](https://github.com/stanfordnmbl/mobile-gaitlab)).
+
+## Dataset
+
+1. Go to the dataset page: https://simtk.org/frs/?group_id=1918 (linked from the mobile-gaitlab README; you may need a free SimTK account).
+2. Download the processed keypoint files.
+3. Put them here:
+   ```
+   data/raw/video_csvs/<videoid>.csv     # one file per video
+   data/raw/alldata_processed.csv        # labels: videoid, Patient_ID, side, GDI
+   ```
+   Each video CSV has one row per frame (25 fps) and 75 columns: 25 OpenPose BODY_25 keypoints × (x, y, confidence).
+
+The data is **not** stored in this repo (see `.gitignore`). Processed `.npy` files are shared via Google Drive: _<link>_.
+
+## Setup
+
+```bash
+pip install -r requirements.txt
+```
+Tested with Python 3.10+. Runs on a normal laptop or Google Colab (no GPU needed for these steps).
+
+## How to run (in order)
+
+```bash
+python src/explore.py          # data facts + exploration plots       -> results/
+python src/preprocess.py       # clean, normalise, window, split      -> data/processed/
+python src/train_baselines.py  # features + baseline models           -> results/baselines.csv
+python src/train_lstm.py       # deep models (LSTM / 1D CNN)
+python src/demo.py --video my_walk.mp4   # live demo
+```
+
+**No data yet?** Test the pipeline on fake data in the same format (never report these scores):
+```bash
+python src/make_sample_data.py --out data/sample
+python src/preprocess.py --video_dir data/sample/video_csvs --labels data/sample/alldata_processed.csv
+python src/train_baselines.py
+```
+
+## Data format (shared between all scripts — do not change without telling the team)
+
+| File | Shape | Meaning |
+|---|---|---|
+| `X_train.npy`, `X_val.npy`, `X_test.npy` | (windows, 100, 12) | keypoint sequences |
+| `y_train.npy`, `y_val.npy`, `y_test.npy` | (windows,) | GDI (average of left and right side) |
+| `meta_train.csv`, ... | (windows, 2) | `videoid`, `patient_id` of each window |
+
+- **100 frames per window** (4 seconds at 25 fps), non-overlapping. Each window gets its video's GDI.
+- **12 features per frame**, in this order: `LHIP_x, LHIP_y, LKNE_x, LKNE_y, LANK_x, LANK_y, RHIP_x, RHIP_y, RKNE_x, RKNE_y, RANK_x, RANK_y`.
+- **Missing values** (OpenPose writes 0/NaN) are filled by linear interpolation; videos with more than 30% missing are dropped.
+- **Normalisation** (`normalise()` in `src/preprocess.py`): centre on the mid-point of the hips in every frame, then divide by average leg length (hip-to-ankle). The demo must import this same function.
+- **Split:** 70 / 15 / 15 **by patient** (`GroupShuffleSplit`, `random_state=42`), so no patient appears in two sets.
+
+## Method
+
+1. **Preprocessing** — select leg joints, fill missing keypoints, normalise, cut into 100-frame windows, split by patient.
+2. **Features** (`src/features.py`) — knee angle range/mean/min, ankle height range, steps per second, left–right differences, and mean/std of every joint coordinate (38 features per window).
+3. **Baselines** — mean guess, Linear (Ridge) Regression, Random Forest, XGBoost. Settings picked on validation; final scores on the test set, per window and per video (average of a video's windows).
+4. **Deep models** — LSTM and 1D CNN on the raw keypoint sequences.
+
+Metrics: **RMSE** (average error in GDI points, lower is better) and **R²** (share of variation explained, 1 is perfect).
+
+## Results (test set)
+
+| Model | Input | Test RMSE | Test R² |
+|---|---|---|---|
+| Mean guess | – | | |
+| Linear Regression | features | | |
+| Random Forest | features | | |
+| XGBoost | features | | |
+| LSTM | sequence | | |
+| 1D CNN | sequence | | |
+
+Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `results/feature_importance.png`, `results/true_vs_pred_baseline.png`.
+
+## Folder structure
+
+```
+├── README.md
+├── requirements.txt
+├── data/            # not in git: raw/ and processed/
+├── notebooks/       # exploration notebooks
+├── src/
+│   ├── explore.py
+│   ├── preprocess.py
+│   ├── features.py
+│   ├── train_baselines.py
+│   ├── make_sample_data.py
+│   ├── train_lstm.py
+│   └── demo.py
+└── results/         # plots and score tables
+```
+
+## References
+
+- Gotlin, Pancholi, Agarwal. *Automated Identification of Gait Abnormalities.* Stanford CS229, 2018.
+- Kidziński et al. *Deep neural networks enable quantitative movement analysis using single-camera videos.* Nature Communications, 2020. Code and data: [mobile-gaitlab](https://github.com/stanfordnmbl/mobile-gaitlab) (data under CC BY-NC 2.0).
+- Schwartz & Rozumalski. *The Gait Deviation Index.* Gait & Posture, 2008.
