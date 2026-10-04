@@ -34,9 +34,12 @@ Tested with Python 3.10+. Runs on a normal laptop or Google Colab (no GPU needed
 python src/explore.py          # data facts + exploration plots       -> results/
 python src/preprocess.py       # clean, normalise, window, split      -> data/processed/
 python src/train_baselines.py  # features + baseline models           -> results/baselines.csv
-python src/train_lstm.py       # deep models (LSTM / 1D CNN)
-python src/demo.py --video my_walk.mp4   # live demo
+python src/train_lstm.py       # deep models (LSTM + 1D CNN)       -> models/, results/all_models.csv
+python src/demo.py --video my_walk.mp4   # live demo on a walking video
+python src/demo.py --from_test 5         # backup demo on 5 unseen test-set videos
 ```
+
+`train_lstm.py` uses a GPU automatically if one is available (e.g. Colab); on a laptop CPU it takes a few minutes per model.
 
 **No data yet?** Test the pipeline on fake data in the same format (never report these scores):
 ```bash
@@ -64,7 +67,8 @@ python src/train_baselines.py
 1. **Preprocessing** — select leg joints, fill missing keypoints, normalise, cut into 100-frame windows, split by patient.
 2. **Features** (`src/features.py`) — knee angle range/mean/min, ankle height range, steps per second, left–right differences, and mean/std of every joint coordinate (38 features per window).
 3. **Baselines** — mean guess, Linear (Ridge) Regression, Random Forest, XGBoost. Settings picked on validation; final scores on the test set, per window and per video (average of a video's windows).
-4. **Deep models** — LSTM and 1D CNN on the raw keypoint sequences.
+4. **Deep models** (`src/models.py`, `src/train_lstm.py`) — an LSTM (2 layers, 64 units) and a 1D CNN (3 convolution blocks) on the raw keypoint sequences. Trained with Adam on scaled GDI, with dropout, weight decay and early stopping on validation RMSE.
+5. **Demo** (`src/demo.py`) — MediaPipe Pose finds the same 6 leg joints in a new video, which is resampled to 25 fps and passed through the same `fill_missing()` and `normalise()` functions as the training data. The predicted GDI is the average over 4-second windows. This demonstrates the pipeline; it is not a medical assessment.
 
 Metrics: **RMSE** (average error in GDI points, lower is better) and **R²** (share of variation explained, 1 is perfect).
 
@@ -94,8 +98,10 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 │   ├── features.py
 │   ├── train_baselines.py
 │   ├── make_sample_data.py
+│   ├── models.py
 │   ├── train_lstm.py
 │   └── demo.py
+├── models/          # trained model files (lstm.pt, cnn.pt)
 └── results/         # plots and score tables
 ```
 
