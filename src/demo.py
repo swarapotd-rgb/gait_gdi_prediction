@@ -6,8 +6,8 @@ Pipeline:  video -> MediaPipe finds the body joints in every frame -> same clean
            -> average of the window predictions = predicted GDI.
 
 Run:
-  python src/demo.py --video my_walk.mp4                 # real video (uses models/lstm.pt)
-  python src/demo.py --video my_walk.mp4 --model models/cnn.pt
+  python src/demo.py --video my_walk.mp4                 # real video (uses models/cnn.pt)
+  python src/demo.py --video my_walk.mp4 --model models/lstm.pt
   python src/demo.py --from_test 5                       # backup demo: 5 test-set videos
 
 Recording tips: phone held steady, whole body visible head to feet, walk across the
@@ -143,7 +143,7 @@ def demo_test_set(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", help="path to a walking video")
-    ap.add_argument("--model", default="models/lstm.pt")
+    ap.add_argument("--model", default="models/cnn.pt")
     ap.add_argument("--from_test", type=int, help="backup demo on N test-set videos")
     ap.add_argument("--data_dir", default="data/processed")
     args = ap.parse_args()

@@ -47,7 +47,9 @@ def train_one(arch, data, args, device):
     Xt = torch.as_tensor(X_tr, dtype=torch.float32)
     yt = torch.as_tensor((y_tr - y_mean) / y_std, dtype=torch.float32)
 
-    model = MODELS[arch](n_features=X_tr.shape[2]).to(device)
+    model = MODELS[arch](n_features=X_tr.shape[2])
+    model.scaler.fit(X_tr)                 # input scaling learned from TRAINING data only
+    model = model.to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     loss_fn = nn.MSELoss()
 
@@ -62,6 +64,8 @@ def train_one(arch, data, args, device):
             opt.zero_grad()
             loss = loss_fn(model(xb), yb)
             loss.backward()
+            # gradient clipping: stops rare huge updates that can derail LSTM training
+            nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             opt.step()
             losses.append(loss.item())
 

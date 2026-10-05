@@ -39,7 +39,7 @@ python src/explore.py          # data facts + exploration plots       -> results
 python src/preprocess.py       # clean, normalise, window, split      -> data/processed/
 python src/train_baselines.py  # features + baseline models           -> results/baselines.csv
 python src/train_lstm.py       # deep models (LSTM + 1D CNN)       -> models/, results/all_models.csv
-python src/demo.py --video my_walk.mp4   # live demo on a walking video
+python src/demo.py --video my_walk.mp4   # live demo on a walking video (uses models/cnn.pt, the best model)
 python src/demo.py --from_test 5         # backup demo on 5 unseen test-set videos
 ```
 
@@ -71,21 +71,25 @@ python src/train_baselines.py
 1. **Preprocessing** — select leg joints, fill missing keypoints, normalise, cut into 100-frame windows, split by patient.
 2. **Features** (`src/features.py`) — knee angle range/mean/min, ankle height range, steps per second, left–right differences, and mean/std of every joint coordinate (38 features per window).
 3. **Baselines** — mean guess, Linear (Ridge) Regression, Random Forest, XGBoost. Settings picked on validation; final scores on the test set, per window and per video (average of a video's windows).
-4. **Deep models** (`src/models.py`, `src/train_lstm.py`) — an LSTM (2 layers, 64 units) and a 1D CNN (3 convolution blocks) on the raw keypoint sequences. Trained with Adam on scaled GDI, with dropout, weight decay and early stopping on validation RMSE.
+4. **Deep models** (`src/models.py`, `src/train_lstm.py`) — an LSTM (2 layers, 64 units) and a 1D CNN (3 convolution blocks) on the raw keypoint sequences. Each of the 12 inputs is standardised with training-set mean/std (stored inside the model). Trained with Adam on scaled GDI, with dropout, weight decay, gradient clipping and early stopping on validation RMSE. The LSTM summarises the sequence with the average and final hidden state.
 5. **Demo** (`src/demo.py`) — MediaPipe Pose finds the same 6 leg joints in a new video, which is resampled to 25 fps and passed through the same `fill_missing()` and `normalise()` functions as the training data. The predicted GDI is the average over 4-second windows. This demonstrates the pipeline; it is not a medical assessment.
 
 Metrics: **RMSE** (average error in GDI points, lower is better) and **R²** (share of variation explained, 1 is perfect).
 
-## Results (test set)
+## Results (test set: 293 patients never seen in training)
 
-| Model | Input | Test RMSE | Test R² |
+Scores are per video (the average of a video's 4-second window predictions). Full table with per-window scores: `results/all_models.csv`.
+
+| Model | Input | Test RMSE (GDI points) | Test R² |
 |---|---|---|---|
-| Mean guess | – | | |
-| Linear Regression | features | | |
-| Random Forest | features | | |
-| XGBoost | features | | |
-| LSTM | sequence | | |
-| 1D CNN | sequence | | |
+| Mean guess | – | 12.04 | −0.01 |
+| Linear Regression | 38 gait features | 9.40 | 0.38 |
+| Random Forest | 38 gait features | 8.59 | 0.48 |
+| XGBoost | 38 gait features | 8.32 | 0.52 |
+| LSTM | keypoint sequence | 8.11 | 0.54 |
+| **1D CNN** | keypoint sequence | **7.72** | **0.58** |
+
+The 1D CNN is the best model: it cuts the error of guessing the average by about 36%. Models that read the full movement sequence beat the feature-based models, matching the original paper's finding that movement over time matters most.
 
 Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `results/feature_importance.png`, `results/true_vs_pred_baseline.png`.
 
