@@ -93,6 +93,60 @@ The 1D CNN is the best model: it cuts the error of guessing the average by about
 
 Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `results/feature_importance.png`, `results/true_vs_pred_baseline.png`.
 
+## Live Demo
+
+The trained 1D CNN was validated through an end-to-end inference pipeline on a previously unseen walking video.
+
+### Inference pipeline
+
+Walking video
+→ MediaPipe Pose
+→ 6 leg joints
+→ missing-value handling
+→ normalization
+→ resampling to 25 fps
+→ 100-frame (4-second) windows
+→ trained 1D CNN
+→ GDI prediction
+
+### Demo run
+
+For a sample walking video:
+
+| Stage | Result |
+|---|---:|
+| Original frame rate | 30 fps |
+| Frames read | 344 |
+| Frame rate after resampling | 25 fps |
+| Frames after resampling | 287 |
+| Windows analysed | 2 |
+| Window predictions | 79.7, 81.2 |
+| Final predicted GDI | **80.5** |
+
+The demo successfully demonstrates end-to-end inference using the trained 1D CNN on a new walking video.
+
+**Important:** The demonstration video does not have a clinically measured ground-truth GDI. Therefore, the predicted value is not an accuracy measurement and should not be interpreted as a medical assessment.
+
+## Limitations and Future Work
+
+### Limitations
+
+- The prediction depends on the quality of 2D pose estimation from the input video.
+- Occlusion, poor lighting, camera movement, unusual viewpoints and incomplete body visibility may reduce landmark quality.
+- The live demo demonstrates inference but does not have a clinically measured ground-truth GDI for comparison.
+- The current demo should therefore not be considered a clinical assessment tool.
+- The public dataset is not included in the repository because of its large size and data-access constraints.
+- The current evaluation focuses primarily on RMSE and R².
+
+### Future Work
+
+- Perform detailed error analysis on the worst-performing test videos.
+- Investigate whether additional gait features can improve performance.
+- Compare different temporal architectures and attention mechanisms.
+- Evaluate robustness to different camera viewpoints and recording conditions.
+- Validate the model on an independent clinically labelled dataset.
+- Explore uncertainty estimation so predictions can be accompanied by confidence information.
+
 ## Folder structure
 
 ```
@@ -109,7 +163,8 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 │   ├── make_sample_data.py
 │   ├── models.py
 │   ├── train_lstm.py
-│   └── demo.py
+│   ├── demo.py
+│   └── error_analysis.py
 ├── models/          # trained model files (lstm.pt, cnn.pt)
 └── results/         # plots and score tables
 ```
