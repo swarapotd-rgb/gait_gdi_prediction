@@ -2,7 +2,7 @@
 
 UE24CS352A Machine Learning — Mini-Project
 
-**Team:** Swara Ashish Potdar (PES1UG24CS487), _<teammate name and SRN>_
+**Team:** Swara Ashish Potdar (PES1UG24CS487), Srijan Kumar (PES1UG24CS467)
 
 We predict a patient's **Gait Deviation Index (GDI)** — a clinical score of how abnormal someone's walking is (about 100 = typical walking, lower = more abnormal) — from 2D body keypoints extracted from ordinary walking videos. This is a **regression** problem.
 
@@ -87,7 +87,7 @@ Scores are per video (the average of a video's 4-second window predictions). Ful
 | Random Forest | 38 gait features | 8.59 | 0.48 |
 | XGBoost | 38 gait features | 8.32 | 0.52 |
 | LSTM | keypoint sequence | 8.11 | 0.54 |
-| **1D CNN** | keypoint sequence | **7.72** | **0.58** |
+| **1D CNN** | keypoint sequence | **7.71** | **0.58** |
 
 The 1D CNN is the best model: it cuts the error of guessing the average by about 36%. Models that read the full movement sequence beat the feature-based models, matching the original paper's finding that movement over time matters most.
 
