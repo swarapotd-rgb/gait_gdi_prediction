@@ -52,6 +52,21 @@ python src/preprocess.py --video_dir data/sample/video_csvs --labels data/sample
 python src/train_baselines.py
 ```
 
+## Interactive demo (Streamlit)
+
+```bash
+streamlit run app.py
+```
+Opens in the browser with five pages:
+
+1. **Project overview**: the problem, the dataset and the pipeline
+2. **Live video demo**: upload a walking video (or put videos in `demo_videos/`) and follow it through every stage: pose detection, raw keypoints, gap filling, normalisation, 4-second windows, what the model sees inside, and the predicted GDI
+3. **Test-patient demo**: real test patients the model never saw, with the true GDI for comparison
+4. **How the model learns**: training loop, architecture, learning curves and the CNN's learned filters
+5. **Results**: all models compared
+
+The "inside the model" views show the standardised input, the first layer's activations (learned movement detectors) and a saliency map (gradient of the prediction with respect to each joint coordinate and moment). Code: `app.py`, `src/video_pipeline.py`, `src/viz.py`.
+
 ## Data format (shared between all scripts — do not change without telling the team)
 
 | File | Shape | Meaning |
@@ -151,6 +166,7 @@ The demo successfully demonstrates end-to-end inference using the trained 1D CNN
 
 ```
 ├── README.md
+├── app.py           # Streamlit demo
 ├── requirements.txt
 ├── data/            # not in git: raw/ and processed/
 ├── notebooks/       # exploration notebooks
@@ -164,7 +180,10 @@ The demo successfully demonstrates end-to-end inference using the trained 1D CNN
 │   ├── models.py
 │   ├── train_lstm.py
 │   ├── demo.py
-│   └── error_analysis.py
+│   ├── error_analysis.py
+│   ├── video_pipeline.py
+│   └── viz.py
+├── demo_videos/     # walking videos for the live demo (not pushed)
 ├── models/          # trained model files (lstm.pt, cnn.pt)
 └── results/         # plots and score tables
 ```
