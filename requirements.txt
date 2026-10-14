@@ -6,5 +6,4 @@ matplotlib
 xgboost
 torch
 opencv-python
-mediapipe
 streamlit>=1.60

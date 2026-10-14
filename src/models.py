@@ -92,3 +92,26 @@ def predict(model, X, y_mean, y_std, device="cpu", batch=256):
             xb = torch.as_tensor(X[i:i + batch], dtype=torch.float32, device=device)
             preds.append(model(xb).cpu().numpy())
     return np.concatenate(preds) * y_std + y_mean
+
+
+# ---- looking inside a trained model (used by the app) -----------------------------------
+def scaled_input(model, window):
+    """The window after the model's own input standardisation (what the network actually sees)."""
+    with torch.no_grad():
+        return model.scaler(torch.as_tensor(window[None], dtype=torch.float32))[0].numpy()
+
+
+def saliency(model, window):
+    """How much each joint coordinate at each moment changed the prediction (size of the gradient)."""
+    x = torch.as_tensor(window[None], dtype=torch.float32).requires_grad_(True)
+    model(x).sum().backward()
+    return x.grad[0].abs().numpy()                     # (frames, 12)
+
+
+def activations(model, window):
+    """First layer output over time: 32 CNN filters or 64 LSTM memory units -> (channels, frames)."""
+    x = model.scaler(torch.as_tensor(window[None], dtype=torch.float32))
+    with torch.no_grad():
+        if isinstance(model, CNN1DRegressor):
+            return model.conv[0](x.transpose(1, 2))[0].numpy()
+        return model.lstm(x)[0][0].T.numpy()

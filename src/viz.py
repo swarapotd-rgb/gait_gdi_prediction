@@ -9,9 +9,9 @@ import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
 
 from features import knee_angle
-from preprocess import COL, FPS, JOINT_ORDER, WINDOW
+from preprocess import COL, FPS, JOINT_ORDER
 
-BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+BLUE, ORANGE = "#2a78d6", "#eb6834"
 INK, INK2, MUTED, GRID, SURFACE = "#0b0b0b", "#52514e", "#8a8984", "#e6e5e0", "#fcfcfb"
 SIDE = {"L": BLUE, "R": ORANGE}
 SIDE_NAME = {"L": "Left", "R": "Right"}
@@ -34,58 +34,12 @@ def _grid(ax, axis="y"):
     ax.set_axisbelow(True)
 
 
-def _col(name, axis):
-    return COL[name][0] if axis == "x" else COL[name][1]
-
-
 def _angle(seq, side):
     h, k, a = (seq[:, COL[f"{side}{j}"][0]:COL[f"{side}{j}"][1] + 1] for j in ("HIP", "KNE", "ANK"))
     return knee_angle(h, k, a)
 
 
-# ---------------------------------------------------------------- live video stages
-def raw_keypoints(raw, missing):
-    """Knee and ankle height (pixels) over time, with frames where a joint was lost shaded."""
-    t = np.arange(len(raw)) / FPS
-    fig, axes = plt.subplots(2, 1, figsize=(9, 4.2), sharex=True)
-    for ax, joint, title in zip(axes, ("KNE", "ANK"), ("Knee height", "Ankle height")):
-        for side in ("L", "R"):
-            ax.plot(t, raw[:, _col(f"{side}{joint}", "y")], color=SIDE[side], lw=1.6,
-                    label=f"{SIDE_NAME[side]} leg")
-        lost = missing[:, [_col(f"L{joint}", "y"), _col(f"R{joint}", "y")]].any(axis=1)
-        for i in np.where(lost)[0]:
-            ax.axvspan(i / FPS, (i + 1) / FPS, color="#f3d7cb", lw=0)
-        ax.invert_yaxis()
-        ax.set_ylabel("pixels (↑ = higher)")
-        ax.set_title(title, loc="left")
-        _grid(ax)
-    axes[-1].set_xlabel("time (s)")
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper right", ncol=2, bbox_to_anchor=(0.99, 1.0))
-    fig.text(0.99, 0.01, "shaded = joint not detected in that frame", ha="right", color=MUTED, fontsize=8)
-    fig.tight_layout(rect=(0, 0.02, 1, 0.95))
-    return fig
-
-
-def gap_filling(raw, filled, joint="LKNE", seconds=6):
-    """One joint before and after filling the gaps."""
-    n = min(len(raw), int(seconds * FPS))
-    t = np.arange(n) / FPS
-    c = _col(joint, "y")
-    gaps = np.isnan(raw[:n, c])
-    fig, ax = plt.subplots(figsize=(9, 2.8))
-    ax.plot(t, filled[:n, c], color=MUTED, lw=1.2, label="after filling (line)")
-    ax.scatter(t[~gaps], raw[:n, c][~gaps], s=12, color=BLUE, zorder=3, label="detected by MediaPipe")
-    ax.scatter(t[gaps], filled[:n, c][gaps], s=26, color=ORANGE, zorder=4, edgecolor="white",
-               linewidth=0.8, label=f"filled in ({gaps.sum()} points)")
-    ax.invert_yaxis()
-    ax.set_title(f"Gap filling: {SIDE_NAME[joint[0]].lower()} knee height, first {seconds} s", loc="left")
-    ax.set_xlabel("time (s)"); ax.set_ylabel("pixels")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.28), ncol=3)
-    _grid(ax)
-    fig.tight_layout()
-    return fig
-
-
+# ---------------------------------------------------------------- pipeline stages
 def _draw_pose(ax, frame12, alpha=1.0, lw=2.2):
     p = frame12.reshape(len(JOINT_ORDER), 2)
     J = {n: i for i, n in enumerate(JOINT_ORDER)}
@@ -231,7 +185,7 @@ def activations_figure(window, act, kind):
     return fig
 
 
-def window_predictions(preds, true_gdi=None):
+def window_predictions(preds, true_gdi=None, labels=None):
     fig, ax = plt.subplots(figsize=(9, 2.8))
     x = np.arange(1, len(preds) + 1)
     lo = max(0, min(preds.min(), true_gdi if true_gdi is not None else 999) - 15)
@@ -243,7 +197,7 @@ def window_predictions(preds, true_gdi=None):
     if true_gdi is not None:
         ax.axhline(true_gdi, color=ORANGE, lw=2)
         ax.text(len(preds) + 0.5, true_gdi, f"true\n{true_gdi:.1f}", va="center", color=INK2, fontsize=9)
-    ax.set_xticks(x); ax.set_xticklabels([f"W{i}" for i in x])
+    ax.set_xticks(x); ax.set_xticklabels(labels or [f"W{i}" for i in x])
     ax.set_xlim(0.4, len(preds) + 1.5)
     ax.set_ylim(lo, max(preds.max(), true_gdi if true_gdi is not None else 0) + 6)
     ax.set_ylabel("predicted GDI")
@@ -311,22 +265,152 @@ def results_bars(table):
     return fig
 
 
-def cnn_filters(model, n=8):
-    """The CNN's first-layer filters: each is a small 12-joint x 7-frame movement pattern it learned."""
-    w = model.conv[0][0].weight.detach().numpy()          # (32 filters, 12 inputs, 7 frames)
-    order = np.argsort(-np.abs(w).sum(axis=(1, 2)))[:n]
-    lim = float(np.abs(w[order]).max())
-    fig, axes = plt.subplots(1, n, figsize=(9, 3.1), sharey=True)
-    for k, (ax, f) in enumerate(zip(axes, order)):
-        ax.imshow(w[f], aspect="auto", cmap=DIVERGING, vmin=-lim, vmax=lim,
-                  extent=[-3.5 / FPS * 1000, 3.5 / FPS * 1000, len(JOINT_LABELS) - 0.5, -0.5])
-        ax.set_title(f"#{k + 1}", fontsize=9)
-        ax.set_xticks([])
-        if k == 0:
-            ax.set_yticks(range(len(JOINT_LABELS))); ax.set_yticklabels(JOINT_LABELS, fontsize=7)
-    fig.suptitle("8 strongest learned filters: each spans 7 frames (0.28 s) across all 12 joint coordinates",
-                 x=0.01, ha="left", fontsize=10, color=INK, weight="bold")
-    fig.text(0.01, 0.01, "orange = the filter responds when this coordinate is above average, "
-             "blue = below average", color=MUTED, fontsize=8)
-    fig.tight_layout(rect=(0, 0.04, 1, 0.95))
+# ======================================================================================
+# Charts for the test-video walkthrough (page 3): OpenPose output -> model input
+# ======================================================================================
+def body25_reference(raw75, t):
+    """One real frame of OpenPose output with all 25 points numbered and named."""
+    from openpose_viz import BODY25, EDGES, LEFT_IDS, RIGHT_IDS, USED, points
+    p = points(raw75, t)
+    fig = plt.figure(figsize=(9, 4.6))
+    ax = fig.add_axes([0.02, 0.04, 0.42, 0.9])
+    for a, b in EDGES:
+        if np.isnan(p[[a, b], 0]).any():
+            continue
+        col = BLUE if (a in LEFT_IDS and b in LEFT_IDS) or {a, b} <= {12, 13, 14} else \
+            ORANGE if (a in RIGHT_IDS and b in RIGHT_IDS) or {a, b} <= {9, 10, 11} else "#b9b6ae"
+        ax.plot(p[[a, b], 0], p[[a, b], 1], color=col, lw=3 if col != "#b9b6ae" else 2,
+                solid_capstyle="round", zorder=1)
+    for i in range(25):
+        if np.isnan(p[i, 0]):
+            continue
+        used = i in USED
+        col = BLUE if i in LEFT_IDS else ORANGE if i in RIGHT_IDS else "#6f6c66"
+        ax.scatter(p[i, 0], p[i, 1], s=150 if used else 60, color=col, edgecolor="white", lw=1.5, zorder=3)
+        ax.annotate(str(i), (p[i, 0], p[i, 1]), xytext=(7, 0), textcoords="offset points", fontsize=8,
+                    va="center", color=INK if used else MUTED, weight="bold" if used else "normal")
+    ok = ~np.isnan(p[:, 0])
+    x0, x1 = np.nanmin(p[ok, 0]), np.nanmax(p[ok, 0])
+    y0, y1 = np.nanmin(p[ok, 1]), np.nanmax(p[ok, 1])
+    pad = 0.12 * max(x1 - x0, y1 - y0)
+    cx = (x0 + x1) / 2
+    half = max(x1 - x0, (y1 - y0) * 0.75) / 2 + pad
+    ax.set_xlim(cx - half, cx + half); ax.set_ylim(y1 + pad, y0 - pad)
+    ax.set_aspect("equal"); ax.axis("off")
+    ax.set_title(f"Frame {t}: OpenPose found {int(ok.sum())} of 25 points", loc="left")
+
+    lg = fig.add_axes([0.47, 0.04, 0.52, 0.9]); lg.axis("off")
+    lg.set_xlim(0, 2); lg.set_ylim(13.5, -1.2)
+    lg.text(0, -0.8, "BODY_25 points  (bold = the 6 our model uses)", fontsize=9, color=INK2, weight="bold")
+    for i, name in enumerate(BODY25):
+        col_x, row = (0, i) if i < 13 else (1, i - 13)
+        used = i in USED
+        color = BLUE if i in LEFT_IDS else ORANGE if i in RIGHT_IDS else INK2
+        lg.text(col_x, row + 0.4, f"{i:>2}  {name}", fontsize=9, color=color if used else MUTED,
+                weight="bold" if used else "normal", family="monospace")
+    return fig
+
+
+def openpose_timeline(raw75, first, last):
+    """Confidence of all 25 points over the whole clip, with the empty start/end that gets trimmed."""
+    from openpose_viz import BODY25, USED
+    conf = raw75[:, 2::3].astype(float).copy()
+    xs = raw75[:, 0::3]
+    conf[np.isnan(xs) | (xs == 0)] = np.nan
+    T = len(raw75)
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    cmap = SEQ_BLUE.copy()
+    cmap.set_bad("#ffffff")                       # not found = white
+    im = ax.imshow(conf.T, aspect="auto", cmap=cmap, vmin=0, vmax=1, interpolation="nearest",
+                   extent=[0, T / FPS, 24.5, -0.5])
+    for s, e in ((0, first), (last, T)):
+        if e > s:
+            ax.axvspan(s / FPS, e / FPS, color="#d9d8d2", alpha=0.55, lw=0)
+    if first > 0:
+        ax.text(first / FPS / 2, 12, "patient not\nin view yet", ha="center", va="center", fontsize=8,
+                color=INK2, rotation=90)
+    ax.set_yticks(range(25))
+    ax.set_yticklabels([f"{n}" for n in BODY25], fontsize=6.5)
+    for lab, i in zip(ax.get_yticklabels(), range(25)):
+        if i in USED:
+            lab.set_color(BLUE if USED[i][0] == "L" else ORANGE); lab.set_fontweight("bold"); lab.set_fontsize(7.5)
+    ax.set_xlabel("time in the clip (s)")
+    ax.set_title("What OpenPose wrote for every frame: how sure it was about each body point "
+                 "(white = not found)", loc="left")
+    cb = fig.colorbar(im, ax=ax, fraction=0.025, pad=0.01)
+    cb.set_label("confidence", fontsize=8); cb.ax.tick_params(labelsize=7)
+    fig.tight_layout()
+    return fig
+
+
+def leg_cleaning_strip(raw12_full, first, last):
+    """The 6 leg joints over time: trimmed parts, frames with a missing joint, frames kept."""
+    names = ["L hip", "L knee", "L ankle", "R hip", "R knee", "R ankle"]
+    T = len(raw12_full)
+    miss = (np.isnan(raw12_full) | (raw12_full == 0)).reshape(T, 6, 2).any(axis=2)
+    fig, ax = plt.subplots(figsize=(9, 2.6))
+    for j in range(6):
+        col = BLUE if j < 3 else ORANGE
+        seen = ~miss[:, j]
+        t = np.arange(T) / FPS
+        ax.scatter(t[seen], np.full(seen.sum(), j), marker="|", s=90, color=col, lw=1.2)
+        inside = ~seen & (np.arange(T) >= first) & (np.arange(T) < last)
+        ax.scatter(t[inside], np.full(inside.sum(), j), marker="|", s=140, color="#d62828", lw=2.2)
+    for s, e in ((0, first), (last, T)):
+        if e > s:
+            ax.axvspan(s / FPS, e / FPS, color="#d9d8d2", alpha=0.6, lw=0)
+            ax.text((s + e) / 2 / FPS, 2.5, "trimmed", ha="center", va="center", fontsize=8, color=INK2,
+                    rotation=90 if (e - s) < 4 * FPS else 0)
+    ax.set_yticks(range(6)); ax.set_yticklabels(names)
+    ax.invert_yaxis()
+    ax.set_xlim(0, T / FPS)
+    ax.set_xlabel("time in the clip (s)")
+    n_gap = int(miss[first:last].sum())
+    ax.set_title(f"Leg joints only: coloured = found, red = missing inside the walk ({n_gap} joint-frames), "
+                 "grey = trimmed", loc="left")
+    fig.tight_layout()
+    return fig
+
+
+def find_gap(missing, filled, span=18):
+    """
+    Pick a clear example gap to show: 1-3 missing frames in a stretch of smooth movement
+    (no sudden jumps), preferring y values. Returns (column, first missing frame) or (None, None).
+    """
+    T, best = len(missing), None
+    for c in range(missing.shape[1]):
+        for g in np.where(missing[span:T - span, c])[0] + span:
+            if missing[g - 1, c]:                      # only the first frame of each gap
+                continue
+            run = int(np.argmin(missing[g:, c]))       # how many frames are missing in a row
+            if not 1 <= run <= 3 or g + run >= T - span or missing[g - span:g + span, c].mean() > 0.2:
+                continue
+            seg = filled[g - span:g + span, c]
+            size = seg.max() - seg.min()
+            if size > 20:
+                score = np.abs(np.diff(seg)).max() / size - (0.1 if c % 2 else 0)
+                if best is None or score < best[0]:
+                    best = (score, c, int(g))
+    return best[1:] if best else (None, None)
+
+
+def gap_zoom(raw, filled, c, g, first=0, span=18):
+    """Zoom in on gap (column c, frame g): the points found around it and the straight-line fill."""
+    missing = np.isnan(raw)
+    s, e = max(0, g - span), min(len(raw), g + span)
+    t = (np.arange(s, e) + first) / FPS
+    col = BLUE if c < 6 else ORANGE
+    fig, ax = plt.subplots(figsize=(9, 2.9))
+    m = missing[s:e, c]
+    ax.plot(t, filled[s:e, c], color=col, lw=1, alpha=0.35, zorder=1)
+    ax.scatter(t[~m], raw[s:e, c][~m], color=col, s=26, zorder=3, label="found by OpenPose")
+    ax.scatter(t[m], filled[s:e, c][m], facecolor="white", edgecolor="#d62828", s=60, lw=2, zorder=4,
+               label="missing - filled by a straight line")
+    for k in np.where(m)[0]:
+        ax.axvspan(t[k] - 0.5 / FPS, t[k] + 0.5 / FPS, color="#fde2e2", lw=0, zorder=0)
+    ax.set_xlabel("time in the clip (s)"); ax.set_ylabel(f"{JOINT_LABELS[c]} (pixels)")
+    ax.set_title(f"Zoom on a real gap: {JOINT_LABELS[c]}", loc="left")
+    ax.legend(loc="lower right", bbox_to_anchor=(1, 1.0), ncol=2)
+    _grid(ax)
+    fig.tight_layout()
     return fig

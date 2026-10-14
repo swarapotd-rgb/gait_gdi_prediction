@@ -22,7 +22,7 @@ import pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
 # ---------------------------------------------------------------------------
-# Agreed data format (must match README "Data format" and Person B's code)
+# Data format shared by every script (see README "Data format")
 # ---------------------------------------------------------------------------
 FPS = 25            # frames per second of the original videos
 WINDOW = 100        # frames per sample (4 seconds of walking)
@@ -37,6 +37,7 @@ JOINT_ORDER = ["LHIP", "LKNE", "LANK", "RHIP", "RKNE", "RANK"]
 FEATURE_NAMES = [f"{j}_{c}" for j in JOINT_ORDER for c in ("x", "y")]
 # Column index of each joint inside our 12-feature array
 COL = {j: (2 * i, 2 * i + 1) for i, j in enumerate(JOINT_ORDER)}
+J = {j: i for i, j in enumerate(JOINT_ORDER)}             # joint name -> position (0-5)
 
 
 def load_video(path):
@@ -56,12 +57,17 @@ def select_joints(raw):
     return raw[:, cols].astype(float)
 
 
-def trim_empty_frames(seq):
-    """Remove frames at the start/end where no leg joint was detected at all."""
+def walk_range(seq):
+    """First and last+1 frame where at least one leg joint was detected (0, 0 if never)."""
     seen = ~np.all(np.isnan(seq) | (seq == 0), axis=1)
     if not seen.any():
-        return seq[:0]
-    first, last = np.argmax(seen), len(seen) - np.argmax(seen[::-1])
+        return 0, 0
+    return int(np.argmax(seen)), int(len(seen) - np.argmax(seen[::-1]))
+
+
+def trim_empty_frames(seq):
+    """Remove frames at the start/end where no leg joint was detected at all."""
+    first, last = walk_range(seq)
     return seq[first:last]
 
 
@@ -77,47 +83,69 @@ def fill_missing(seq):
     return df.to_numpy()
 
 
+def centre(seq):
+    """Subtract the point midway between the two hips in every frame, so the hips sit at (0, 0)."""
+    xy = seq.astype(float).reshape(len(seq), len(JOINT_ORDER), 2)
+    hip_mid = (xy[:, J["LHIP"]] + xy[:, J["RHIP"]]) / 2
+    return (xy - hip_mid[:, None, :]).reshape(seq.shape)
+
+
+def leg_length(seq):
+    """Average hip-to-ankle distance over the whole video, both legs (1.0 if it cannot be measured)."""
+    xy = seq.reshape(len(seq), len(JOINT_ORDER), 2)
+    legs = np.concatenate([np.linalg.norm(xy[:, J[hip]] - xy[:, J[ankle]], axis=1)
+                           for hip, ankle in (("LHIP", "LANK"), ("RHIP", "RANK"))])
+    length = np.nanmean(legs) if len(legs) else np.nan
+    return float(length) if np.isfinite(length) and length != 0 else 1.0
+
+
 def normalise(seq):
     """
-    Make walkers comparable regardless of body size or distance from the camera.
-      1. Centre: subtract the mid-point of the two hips in every frame.
-      2. Scale: divide by average leg length (hip-to-ankle distance over the video).
-    seq: (frames, 12) in JOINT_ORDER. Person B imports this exact function for the demo.
+    Make walkers comparable regardless of body size or distance from the camera:
+    centre on the hips, then divide by the average leg length. seq: (frames, 12) in JOINT_ORDER.
     """
-    seq = seq.copy().astype(float)
-    xy = seq.reshape(len(seq), len(JOINT_ORDER), 2)        # (frames, joints, 2)
-    hip_mid = (xy[:, JOINT_ORDER.index("LHIP")] + xy[:, JOINT_ORDER.index("RHIP")]) / 2
-    xy = xy - hip_mid[:, None, :]
-
-    left_leg = np.linalg.norm(xy[:, JOINT_ORDER.index("LHIP")] - xy[:, JOINT_ORDER.index("LANK")], axis=1)
-    right_leg = np.linalg.norm(xy[:, JOINT_ORDER.index("RHIP")] - xy[:, JOINT_ORDER.index("RANK")], axis=1)
-    leg_length = np.nanmean(np.concatenate([left_leg, right_leg]))
-    if not np.isfinite(leg_length) or leg_length == 0:
-        leg_length = 1.0
-    xy = xy / leg_length
-    return xy.reshape(len(seq), -1)
+    centred = centre(seq)
+    return centred / leg_length(centred)
 
 
-def make_windows(seq, window=WINDOW):
-    """Cut a video into non-overlapping windows of `window` frames. Leftover frames are dropped."""
-    n = len(seq) // window
-    return [seq[i * window:(i + 1) * window] for i in range(n)]
-
-
-def good_windows(raw_seq, clean_seq, window=WINDOW, max_missing=MAX_WINDOW_MISSING):
+def cut_windows(missing, window=WINDOW, max_missing=MAX_WINDOW_MISSING):
     """
-    Keep only windows where the patient was actually visible.
-    raw_seq is before filling (to measure missing values), clean_seq is after filling + normalising.
-    A window with more than `max_missing` missing values is mostly guessed, so it is dropped
-    (e.g. before the patient walks into the frame). Same rule as the original research code.
+    Cut a video into non-overlapping windows of `window` frames (leftover frames are dropped).
+    `missing` marks the values that were missing before filling. A window with more than
+    `max_missing` missing values is mostly guessed, so it is not kept (same rule as the
+    original research code).
     """
-    missing = np.isnan(raw_seq) | (raw_seq == 0)
-    keep = []
-    for i in range(len(clean_seq) // window):
-        part = slice(i * window, (i + 1) * window)
-        if missing[part].mean() <= max_missing:
-            keep.append(clean_seq[part])
-    return keep
+    windows = []
+    for i in range(len(missing) // window):
+        s, e = i * window, (i + 1) * window
+        frac = float(missing[s:e].mean())
+        windows.append({"start": s, "end": e, "missing": frac, "kept": frac <= max_missing})
+    return windows
+
+
+def video_stages(raw75):
+    """
+    Run every cleaning step on one video and keep each result (the app shows them one by one).
+      first, last  the walk: frames before `first` and from `last` on had no leg joint at all
+      raw          (T, 12) leg joints in pixels, NaN where missing
+      missing      (T, 12) True where a value was missing
+      filled       gaps filled by linear interpolation
+      norm         centred on the hips and divided by leg length
+      windows      every 4-second window: start, end, missing fraction, kept
+      inputs       (n_kept, WINDOW, 12) the windows the model sees
+    """
+    legs = select_joints(raw75)
+    first, last = walk_range(legs)
+    raw = legs[first:last]
+    missing = np.isnan(raw) | (raw == 0)
+    raw = np.where(missing, np.nan, raw)
+    filled = fill_missing(raw)
+    norm = normalise(filled)
+    windows = cut_windows(missing)
+    kept = [w for w in windows if w["kept"]]
+    inputs = np.array([norm[w["start"]:w["end"]] for w in kept], dtype=np.float32).reshape(-1, WINDOW, 12)
+    return {"first": first, "last": last, "raw": raw, "missing": missing, "filled": filled,
+            "norm": norm, "windows": windows, "kept": kept, "inputs": inputs}
 
 
 def load_labels(path):
@@ -132,10 +160,10 @@ def load_labels(path):
 
 def process_video(path):
     """Load one video CSV and return its list of clean, normalised windows (empty if unusable)."""
-    seq = trim_empty_frames(select_joints(load_video(path)))
-    if len(seq) < WINDOW or missing_fraction(seq) > MAX_MISSING:
+    stages = video_stages(load_video(path))
+    if len(stages["raw"]) < WINDOW or stages["missing"].mean() > MAX_MISSING:
         return []
-    return good_windows(seq, normalise(fill_missing(seq)))
+    return list(stages["inputs"])
 
 
 def patient_split(patient_ids, seed=SEED):

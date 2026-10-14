@@ -175,7 +175,7 @@ def _encode_gif(frames_bgr, ms_per_frame):
     images = [Image.fromarray(cv2.cvtColor(f, cv2.COLOR_BGR2RGB)) for f in frames_bgr]
     buf = BytesIO()
     images[0].save(buf, format="GIF", save_all=True, append_images=images[1:],
-                   duration=ms_per_frame, loop=0, optimize=True)
+                   duration=ms_per_frame, loop=0, optimize=False, disposal=1)
     return buf.getvalue()
 
 
