@@ -50,13 +50,10 @@ streamlit run app.py           # interactive demo (see below)
 ```bash
 streamlit run app.py
 ```
-Opens in the browser with three pages:
+Opens in the browser with two pages:
 
 1. **Project overview**: the problem, the dataset and the pipeline
-2. **Test-video walkthrough**: one test patient followed step by step, from OpenPose's 25 body points per frame (redrawn, since the clinic videos are private) through trimming, gap filling, normalisation and windowing to the predicted GDI, compared with the true gait-lab GDI
-3. **Results**: all models compared
-
-The "inside the model" views show the standardised input, the first layer's activations (learned movement detectors) and a saliency map (gradient of the prediction with respect to each joint coordinate and moment). Code: `app.py`, `src/walkthrough_page.py`, `src/openpose_viz.py`, `src/viz.py`.
+2. **Results**: all models compared on the test set
 
 ## Data format (shared between all scripts — do not change without telling the team)
 
@@ -69,7 +66,7 @@ The "inside the model" views show the standardised input, the first layer's acti
 - **100 frames per window** (4 seconds at 25 fps), non-overlapping. Each window gets its video's GDI.
 - **12 features per frame**, in this order: `LHIP_x, LHIP_y, LKNE_x, LKNE_y, LANK_x, LANK_y, RHIP_x, RHIP_y, RKNE_x, RKNE_y, RANK_x, RANK_y`.
 - **Missing values** (OpenPose writes 0/NaN) are filled by linear interpolation; videos with more than 30% missing are dropped.
-- **Normalisation** (`normalise()` in `src/preprocess.py`): centre on the mid-point of the hips in every frame, then divide by average leg length (hip-to-ankle). The app uses this same function, through `video_stages()`.
+- **Normalisation** (`normalise()` in `src/preprocess.py`): centre on the mid-point of the hips in every frame, then divide by average leg length (hip-to-ankle).
 - **Split:** 70 / 15 / 15 **by patient** (`GroupShuffleSplit`, `random_state=42`), so no patient appears in two sets.
 
 ## Method
@@ -78,7 +75,6 @@ The "inside the model" views show the standardised input, the first layer's acti
 2. **Features** (`src/features.py`) — knee angle range/mean/min, ankle height range, steps per second, left–right differences, and mean/std of every joint coordinate (38 features per window).
 3. **Baselines** — mean guess, Linear (Ridge) Regression, Random Forest, XGBoost. Settings picked on validation; final scores on the test set, per window and per video (average of a video's windows).
 4. **Deep models** (`src/models.py`, `src/train_lstm.py`) — an LSTM (2 layers, 64 units) and a 1D CNN (3 convolution blocks) on the raw keypoint sequences. Each of the 12 inputs is standardised with training-set mean/std (stored inside the model). Trained with Adam on scaled GDI, with dropout, weight decay, gradient clipping and early stopping on validation RMSE. The LSTM summarises the sequence with the average and final hidden state.
-5. **Demo** (`app.py`) — test-set patients are taken from OpenPose's output through exactly the same steps (`video_stages()` in `src/preprocess.py`) to a predicted GDI, which is compared with the gait-lab GDI. This demonstrates the pipeline; it is not a medical assessment.
 
 Metrics: **RMSE** (average error in GDI points, lower is better) and **R²** (share of variation explained, 1 is perfect).
 
@@ -123,7 +119,7 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 
 ```
 ├── README.md
-├── app.py                  # Streamlit demo (3 pages)
+├── app.py                  # Streamlit app (overview + results)
 ├── requirements.txt
 ├── .streamlit/config.toml  # app colours
 ├── data/                   # not in git: raw/ and processed/
@@ -133,12 +129,9 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 │   ├── preprocess.py       # clean, normalise, window, split by patient
 │   ├── features.py         # 38 hand-made gait features per window
 │   ├── train_baselines.py  # mean guess, Linear Regression, Random Forest, XGBoost
-│   ├── models.py           # LSTM and 1D CNN (+ helpers to look inside them)
+│   ├── models.py           # LSTM and 1D CNN
 │   ├── train_lstm.py       # trains both deep models
-│   ├── error_analysis.py   # errors of the 1D CNN
-│   ├── walkthrough_page.py # app page 2: one test video, step by step
-│   ├── openpose_viz.py     # drawings of the OpenPose skeleton (frames and animations)
-│   └── viz.py              # charts used by the app
+│   └── error_analysis.py   # errors of the 1D CNN
 ├── models/                 # trained model files (lstm.pt, cnn.pt)
 └── results/                # plots and score tables
 ```

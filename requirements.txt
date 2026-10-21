@@ -5,5 +5,4 @@ scipy
 matplotlib
 xgboost
 torch
-opencv-python
 streamlit>=1.60
