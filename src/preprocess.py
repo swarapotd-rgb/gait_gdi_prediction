@@ -125,7 +125,7 @@ def cut_windows(missing, window=WINDOW, max_missing=MAX_WINDOW_MISSING):
 
 def video_stages(raw75):
     """
-    Run every cleaning step on one video and keep each result.
+    Run every cleaning step on one video and keep each result (the app shows them one by one).
       first, last  the walk: frames before `first` and from `last` on had no leg joint at all
       raw          (T, 12) leg joints in pixels, NaN where missing
       missing      (T, 12) True where a value was missing

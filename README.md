@@ -50,10 +50,7 @@ streamlit run app.py           # interactive demo (see below)
 ```bash
 streamlit run app.py
 ```
-Opens in the browser with two pages:
-
-1. **Project overview**: the problem, the dataset and the pipeline
-2. **Results**: all models compared on the test set
+Opens a step-by-step walkthrough of one test patient (4 chosen videos), from OpenPose's 25 body points per frame (redrawn, since the clinic videos are private) through trimming, gap filling, normalisation and 4-second windows, to the model's predicted GDI compared with the true gait-lab GDI. The overview and full results are in the slide deck.
 
 ## Data format (shared between all scripts — do not change without telling the team)
 
@@ -119,7 +116,7 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 
 ```
 ├── README.md
-├── app.py                  # Streamlit app (overview + results)
+├── app.py                  # Streamlit demo: test-video walkthrough
 ├── requirements.txt
 ├── .streamlit/config.toml  # app colours
 ├── data/                   # not in git: raw/ and processed/
@@ -129,9 +126,12 @@ Plots: `results/gdi_histogram.png`, `results/knee_normal_vs_abnormal.png`, `resu
 │   ├── preprocess.py       # clean, normalise, window, split by patient
 │   ├── features.py         # 38 hand-made gait features per window
 │   ├── train_baselines.py  # mean guess, Linear Regression, Random Forest, XGBoost
-│   ├── models.py           # LSTM and 1D CNN
+│   ├── models.py           # LSTM and 1D CNN (+ helpers to look inside them)
 │   ├── train_lstm.py       # trains both deep models
-│   └── error_analysis.py   # errors of the 1D CNN
+│   ├── error_analysis.py   # errors of the 1D CNN
+│   ├── walkthrough_page.py # the demo page: one test video, step by step
+│   ├── openpose_viz.py     # drawings of the OpenPose skeleton (frames and animations)
+│   └── viz.py              # charts used on the demo page
 ├── models/                 # trained model files (lstm.pt, cnn.pt)
 └── results/                # plots and score tables
 ```
